@@ -1452,7 +1452,16 @@ const submitVerifyLines = 60
 // the pasted prompt unsubmitted in the input buffer. When the pane does not
 // change within NudgeSubmitVerifyTimeout, Enter is sent again, up to 3 times,
 // and an error is returned if the pane never reacts.
+//
+// A pane kept after its process exited (remain-on-exit) accepts keys without
+// error but can never react, so it is reported as ErrSessionNotFound, which
+// the provider's best-effort Nudge already treats as nothing to deliver to.
 func (t *Tmux) sendEnterVerified(target string) error {
+	// A failed pane_dead query falls through to paneSubmitState, whose tmux
+	// calls on the same target return the failure.
+	if dead, err := t.IsPaneDead(target); err == nil && dead {
+		return fmt.Errorf("pane %s has exited: %w", target, ErrSessionNotFound)
+	}
 	before, err := t.paneSubmitState(target)
 	if err != nil {
 		return fmt.Errorf("capturing pane before submit: %w", err)
