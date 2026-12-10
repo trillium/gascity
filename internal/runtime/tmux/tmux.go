@@ -1385,7 +1385,8 @@ func (t *Tmux) sendKeysLiteralWithRetry(target, text string, timeout time.Durati
 // This is the canonical way to send messages to Claude sessions.
 // Uses: literal mode + 500ms debounce + separate Enter.
 // After sending, triggers SIGWINCH to wake Claude in detached sessions.
-// Verification is the Witness's job (AI), not this function.
+// It confirms only that the pane reacted to Enter (see sendEnterVerified);
+// whether the agent acted on the message is for the caller to check.
 //
 // If the agent TUI hasn't initialized yet (cold startup), retries with backoff
 // up to NudgeReadyTimeout before giving up. See sendKeysLiteralWithRetry.
@@ -1445,14 +1446,14 @@ func (t *Tmux) NudgeSession(session, message string) error {
 // after Enter to detect that the TUI reacted to the keystroke.
 const submitVerifyLines = 60
 
-// sendEnterVerified sends Enter to target and confirms the pane content
-// changed afterwards. tmux reports success as soon as the keystroke is queued,
+// sendEnterVerified sends Enter to target and confirms the pane changed
+// afterwards. tmux reports success as soon as the keystroke is queued,
 // but a TUI can drop it (for example while its input loop is asleep), leaving
 // the pasted prompt unsubmitted in the input buffer. When the pane does not
 // change within NudgeSubmitVerifyTimeout, Enter is sent again, up to 3 times,
 // and an error is returned if the pane never reacts.
 func (t *Tmux) sendEnterVerified(target string) error {
-	before, err := t.CapturePane(target, submitVerifyLines)
+	before, err := t.paneSubmitState(target)
 	if err != nil {
 		return fmt.Errorf("capturing pane before submit: %w", err)
 	}
@@ -1477,12 +1478,31 @@ func (t *Tmux) sendEnterVerified(target string) error {
 	return fmt.Errorf("submit not confirmed after 3 attempts: %w", lastErr)
 }
 
-// waitForPaneChange polls target until its captured tail differs from before
-// or NudgeSubmitVerifyTimeout elapses.
+// paneSubmitState reads what sendEnterVerified compares before and after
+// Enter: the pane's cursor position and scrollback size, then its tail.
+// The tail alone misses an Enter whose only effect is a new blank line,
+// such as a program reading a terminal in line mode echoing the newline,
+// because captured text comes back with trailing blank lines trimmed; the
+// cursor moving down, or the scrollback growing once it is on the last row,
+// still shows that Enter registered.
+func (t *Tmux) paneSubmitState(target string) (string, error) {
+	cursor, err := t.run("display-message", "-t", target, "-p", "#{cursor_x},#{cursor_y},#{history_size}")
+	if err != nil {
+		return "", err
+	}
+	tail, err := t.CapturePane(target, submitVerifyLines)
+	if err != nil {
+		return "", err
+	}
+	return cursor + "\n" + tail, nil
+}
+
+// waitForPaneChange polls target until its paneSubmitState differs from
+// before or NudgeSubmitVerifyTimeout elapses.
 func (t *Tmux) waitForPaneChange(target, before string) (bool, error) {
 	deadline := time.Now().Add(t.cfg.NudgeSubmitVerifyTimeout)
 	for {
-		now, err := t.CapturePane(target, submitVerifyLines)
+		now, err := t.paneSubmitState(target)
 		if err != nil {
 			return false, err
 		}

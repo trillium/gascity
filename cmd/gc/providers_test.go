@@ -12,6 +12,7 @@ import (
 	"github.com/gastownhall/gascity/internal/config"
 	"github.com/gastownhall/gascity/internal/events"
 	"github.com/gastownhall/gascity/internal/runtime"
+	sessiontmux "github.com/gastownhall/gascity/internal/runtime/tmux"
 )
 
 func TestTmuxConfigFromSessionDefaultsSocketToCityName(t *testing.T) {
@@ -20,6 +21,17 @@ func TestTmuxConfigFromSessionDefaultsSocketToCityName(t *testing.T) {
 	cfg := tmuxConfigFromSession(sc, "city", "/tmp/city-a")
 	if cfg.SocketName != "city" {
 		t.Fatalf("SocketName = %q, want %q", cfg.SocketName, "city")
+	}
+}
+
+// With the submit check's wait left at zero in the config gc builds, gc
+// session submit resent Enter to any agent slower to redraw than one tmux
+// call, submitting empty turns after the real one.
+func TestTmuxConfigFromSessionKeepsSubmitVerifyWindow(t *testing.T) {
+	cfg := tmuxConfigFromSession(config.SessionConfig{}, "city", "/tmp/city-a")
+	want := sessiontmux.DefaultConfig().NudgeSubmitVerifyTimeout
+	if want <= 0 || cfg.NudgeSubmitVerifyTimeout != want {
+		t.Fatalf("NudgeSubmitVerifyTimeout = %s, want the tmux default %s", cfg.NudgeSubmitVerifyTimeout, want)
 	}
 }
 
