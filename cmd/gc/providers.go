@@ -91,9 +91,12 @@ func tmuxConfigFromSession(sc config.SessionConfig, cityName, _ string) sessiont
 		NudgeReadyTimeout:  sc.NudgeReadyTimeoutDuration(),
 		NudgeRetryInterval: sc.NudgeRetryIntervalDuration(),
 		NudgeLockTimeout:   sc.NudgeLockTimeoutDuration(),
-		DebounceMs:         sc.DebounceMsOrDefault(),
-		DisplayMs:          sc.DisplayMsOrDefault(),
-		SocketName:         socketName,
+		// Without this window the submit check reads the pane the instant
+		// Enter is queued, before the agent can redraw, and resends Enter.
+		NudgeSubmitVerifyTimeout: sessiontmux.DefaultConfig().NudgeSubmitVerifyTimeout,
+		DebounceMs:               sc.DebounceMsOrDefault(),
+		DisplayMs:                sc.DisplayMsOrDefault(),
+		SocketName:               socketName,
 	}
 }
 
